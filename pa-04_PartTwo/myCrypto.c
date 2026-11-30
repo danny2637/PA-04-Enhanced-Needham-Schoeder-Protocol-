@@ -695,49 +695,110 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
                    const myKey_t *Ks , const char *IDa , const char *IDb  , Nonce_t *Na )
 {
 
+    //  Check against any NULL pointers in the arguments
+
+    if (!log || !msg2 || !Ka || !Kb || !Ks || !IDa || !IDb || !Na)
+        exitError("MSG2_new() received a NULL pointer");
+
     size_t LenMsg2  ;
+    size_t LenA = strlen(IDa) + 1;  //  number of bytes in IDa
+    size_t LenB = strlen(IDb) + 1;  //  number of bytes in IDb
+    uint8_t *p;
+    
+    fprintf( log, "KDC: created this session key Ks { Key , IV } (%lu Bytes ) is:\n", KEYSIZE);
+    BIO_dump_indent_fp( log, Ks, KEYSIZE, 4);
+    fprintf( log, "\n");
     
     //---------------------------------------------------------------------------------------
     // Construct TktPlain = { Ks  || L(IDa)  || IDa }
     // in the global scratch buffer plaintext[]
 
+     p = plaintext;
+
+    memcpy( p, Ks, KEYSIZE);
+    p += KEYSIZE;
+    memcpy( p, &LenA, LENSIZE);
+    p += LENSIZE;
+    memcpy( p, IDa, LenA);
+    p += LenA;
+   
+    size_t lenTicketPlaintext = p - plaintext;
+
+    fprintf( log, "Plaintext Ticket (%lu Bytes) is\n", lenTicketPlaintext );
+    BIO_dump_indent_fp( log, plaintext, lenTicketPlaintext, 4);
+    fprintf( log, "\n");
+
 
     // Use that global array as a scratch buffer for building the plaintext of the ticket
     // Compute its encrypted version in the global scratch buffer ciphertext[]
-
     // Now, set TktCipher = encrypt( Kb , plaintext );
     // Store the result in the global scratch buffer ciphertext[]
+
+    size_t lenTicketCipher = encrypt( plaintext, lenTicketPlaintext, Kb->key, Kb->iv, ciphertext);
+
 
     //---------------------------------------------------------------------------------------
     // Construct the rest of Message 2 then encrypt it using Ka
     // MSG2 plain = {  Ks || L(IDb) || IDb  ||  Na || L(TktCipher) || TktCipher }
-
     // Fill in Msg2 Plaintext:  Ks || L(IDb) || IDb  ||  Na || lenTktCipher) || TktCipher
     // Reuse that global array plaintext[] as a scratch buffer for building the plaintext of the MSG2
+
+    p = plaintext;
+    
+    memcpy( p, Ks, KEYSIZE);
+    p += KEYSIZE;
+    memcpy( p, &LenB, LENSIZE);
+    p += LENSIZE;
+    memcpy( p, IDb, LenB);
+    p += LenB;
+    memcpy( p, Na, NONCELEN);
+    p += NONCELEN;
+    memcpy( p, &lenTicketCipher, LENSIZE);
+    p += LENSIZE;
+    memcpy( p , ciphertext, lenTicketCipher);
+    p += lenTicketCipher;
+
+    size_t LenMsg2Plain = p - plaintext;
 
     // Now, encrypt Message 2 using Ka. 
     // Use the global scratch buffer ciphertext2[] to collect the results
 
+    LenMsg2 = encrypt( plaintext, LenMsg2Plain, Ka->key, Ka->iv, ciphertext2);
+    
     // allocate memory on behalf of the caller for a copy of MSG2 ciphertext
-
+    
+    *msg2 = malloc(LenMsg2);
+    if (*msg2 == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for MSG2 in MSG2_new() "
+                     "... EXITING\n",
+                LenMsg2);
+        fflush(log);
+        fclose(log);
+        exitError("Memory Allocation for msg2 failed");
+    }
     // Copy the encrypted ciphertext to Caller's msg2 buffer.
+    memcpy( *msg2, ciphertext2, LenMsg2);
+
+    
+    
 
     fprintf( log , "The following Encrypted MSG2 ( %lu bytes ) has been"
-                   " created by MSG2_new():  \n" ,  ...  ) ;
-    BIO_dump_indent_fp( log , ... ,  ...  , 4 ) ;    fprintf( log , "\n" ) ;    
+                   " created by MSG2_new():  \n" ,  LenMsg2  ) ;
+    BIO_dump_indent_fp( log , *msg2 ,  LenMsg2  , 4 ) ;    fprintf( log , "\n" ) ;    
 
-    fprintf( log ,"This is the content of MSG2 ( %lu Bytes ) before Encryption:\n" ,  ... );  
+    fprintf( log ,"This is the content of MSG2 ( %lu Bytes ) before Encryption:\n" ,  LenMsg2Plain );  
     fprintf( log ,"    Ks { key + IV } (%lu Bytes) is:\n" , KEYSIZE );
-    BIO_dump_indent_fp ( log ,  ...  ,  ...  , 4 ) ;  fprintf( log , "\n") ; 
+    BIO_dump_indent_fp ( log ,  Ks  ,  KEYSIZE  , 4 ) ;  fprintf( log , "\n") ; 
 
     fprintf( log ,"    IDb (%lu Bytes) is:\n" , LenB);
-    BIO_dump_indent_fp ( log ,  ...  ,  ...  , 4 ) ;  fprintf( log , "\n") ; 
+    BIO_dump_indent_fp ( log ,  IDb  ,  LenB  , 4 ) ;  fprintf( log , "\n") ; 
 
     fprintf( log ,"    Na (%lu Bytes) is:\n" , NONCELEN);
-    BIO_dump_indent_fp ( log ,  ...  ,  ...  , 4 ) ;  fprintf( log , "\n") ; 
+    BIO_dump_indent_fp ( log ,  Na  ,  NONCELEN  , 4 ) ;  fprintf( log , "\n") ; 
 
-    fprintf( log ,"    Encrypted Ticket (%lu Bytes) is\n" ,  ... );
-    BIO_dump_indent_fp ( log ,  ...  ,  ...  , 4 ) ;  fprintf( log , "\n") ; 
+    fprintf( log ,"    Encrypted Ticket (%lu Bytes) is\n" ,  lenTicketCipher );
+    BIO_dump_indent_fp ( log ,  ciphertext  ,  lenTicketCipher  , 4 ) ;  fprintf( log , "\n") ; 
 
     fflush( log ) ;    
     
@@ -754,6 +815,31 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
                        Nonce_t *Na , size_t *lenTktCipher , uint8_t **tktCipher )
 {
 
+     //  Check against any NULL pointers in the arguments
+    if (!log || fd < 0 || !Ka || !Ks || !IDb || !Na)
+        exitError("MSG2_receive() received a NULL pointer");
+
+    size_t LenMsg2 = 0, LenB;
+
+    if (read(fd, &LenMsg2, LENSIZE) != LENSIZE)
+    {
+        fprintf(log, "Unable to receive all %lu bytes of LenMsg2 in MSG2_receive() "
+                     "... EXITING\n",
+                LENSIZE);
+        fflush(log);
+        fclose(log);
+        exitError("Unable to receive all bytes of LenMsg2 in MSG2_receive()");
+    }
+
+    if (read(fd, ciphertext, LenMsg2) != LenMsg2)
+    {
+        fprintf(log, "Unable to receive all %lu bytes of ciphertext in MSG2_receive() "
+                     "... EXITING\n",
+                LenMsg2);
+        fflush(log);
+        fclose(log);
+        exitError("Unable to receive all bytes of ciphertext in MSG2_receive()");
+    }
 
 
     fprintf( log ,"MSG2_receive() got the following Encrypted MSG2 ( %lu bytes ) Successfully\n" 

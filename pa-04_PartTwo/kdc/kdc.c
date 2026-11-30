@@ -139,6 +139,30 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG2 New\n");
     BANNER( log ) ;
 
+    myKey_t Ks;
+
+    if (! getKeyFromFile( "kdc/sessionKey.bin", &Ks)) {
+        fprintf( stderr, "\nCould not get the Session Key & IV\n");
+        fprintf( log, "\nCould not get the Session Key & IV\n");
+        fclose(log);
+        exit(-1);
+    }
+
+    uint8_t *msg2;
+    size_t LenMsg2 = MSG2_new( log, &msg2, &Ka, &Kb, &Ks, IDa, IDb, &Na);
+
+    if ( write(fd_K2A, &LenMsg2, LENSIZE) != LENSIZE ||
+         write(fd_K2A, msg2, LenMsg2) != LenMsg2 ) 
+        {
+            fprintf( log , "Unable to send MSG2 to Amal\n" ) ;
+            fclose( log ) ;   
+            exitError( "Unable to send MSG2 to Amal" ) ;
+        }
+    fprintf( log , "The KDC sent the Encrypted MSG2 ( %lu bytes ) to Amal Successfully\n" , LenMsg2 ) ;
+    free(msg2);
+    free(IDb);
+    free(IDa);
+
 
     //*************************************
     // Final Clean-Up
