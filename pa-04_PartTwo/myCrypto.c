@@ -713,7 +713,7 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
     // Construct TktPlain = { Ks  || L(IDa)  || IDa }
     // in the global scratch buffer plaintext[]
 
-     p = plaintext;
+    p = plaintext;
 
     memcpy( p, Ks, KEYSIZE);
     p += KEYSIZE;
@@ -890,9 +890,6 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
 
     memcpy(*tktCipher, p, *lenTktCipher);
 
-
-
-
 }
 
 //-----------------------------------------------------------------------------
@@ -948,12 +945,54 @@ size_t MSG3_new( FILE *log , uint8_t **msg3 , const size_t lenTktCipher , const 
 void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char **IDa , Nonce_t *Na2 )
 {
 
+    //  Check against any NULL pointers in the arguments
+    if (!log || fd < 0 || !Kb || !Ks || !IDa || !Na2)
+        exitError("MSG3_receive() received a NULL pointer");
 
+    size_t LenMsg3 = 0, lenTktCipher = 0, LenA;
+
+    if (read(fd, &lenTktCipher, LENSIZE) != LENSIZE)
+    {
+        fprintf(log, "Unable to receive all %lu bytes of Len(IDA) "
+                     "in MSG1_receive() ... EXITING\n",
+                LENSIZE);
+        fflush(log);
+        fclose(log);
+        exitError("Unable to receive all bytes LenA in MSG1_receive()");
+    }
+    LenMsg1 += LENSIZE;
+
+    // 2) Allocate memory for ID_A ... But on failure to allocate memory:
+    *IDa = malloc(LenA);
+    if (*IDa == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for IDA in MSG1_receive() "
+                     "... EXITING\n",
+                LenA);
+        fflush(log);
+        fclose(log);
+        exitError("Out of Memory allocating IDA in MSG1_receive()");
+    }
 
     fprintf( log ,"The following Encrypted TktCipher ( %lu bytes ) was received by MSG3_receive()\n"
-                 , ....  );
+                 , lenTktCipher  );
     BIO_dump_indent_fp( log , ciphertext , lenTktCipher , 4 ) ;   fprintf( log , "\n");
     fflush( log ) ;
+
+    p = plaintext;
+
+    memcpy( p, Ks, KEYSIZE);
+    p += KEYSIZE;
+    memcpy( p, &LenA, LENSIZE);
+    p += LENSIZE;
+    memcpy( p, IDa, LenA);
+    p += LenA;
+
+    size_t lenTicketPlaintext = p - plaintext;
+
+    fprintf( log, "Plaintext Ticket (%lu Bytes) is\n", lenTicketPlaintext );
+    BIO_dump_indent_fp( log, plaintext, lenTicketPlaintext, 4);
+    fprintf( log, "\n");
 
 
 
