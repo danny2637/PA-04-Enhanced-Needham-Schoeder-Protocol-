@@ -120,6 +120,25 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG3 Receive\n");
     BANNER( log ) ;
 
+    myKey_t Ks;
+    char *IDa;
+    Nonce_t Na2;
+
+    MSG3_receive( log, fd_A2B, &Kb, &Ks, &IDa, &Na2);
+
+    fprintf( log, "Basim received Message 3 from Amal with the following content:\n" );
+    fprintf( log, "    Ks { Key , IV } (%lu Bytes ) is:\n", KEYSIZE);
+
+    BIO_dump_indent_fp(log, &Ks, KEYSIZE, 4);
+    fprintf(log, "\n");
+
+    fprintf( log , "    IDa = '%s'\n" , IDa );
+    fprintf( log , "    Na2 ( %lu Bytes ) is:\n" , NONCELEN );
+    BIO_dump_indent_fp( log , Na2 , NONCELEN , 4 );
+    fprintf( log , "\n" );
+    fflush( log );
+
+
     //*************************************
     // Construct & Send    Message 4
     //*************************************
@@ -127,6 +146,29 @@ int main ( int argc , char * argv[] )
     BANNER( log ) ;
     fprintf( log , "         MSG4 New\n");
     BANNER( log ) ;
+
+    Nonce_t  fNa2;
+    fNonce( fNa2, Na2 );
+
+    fprintf( log, "Basim is sending this f( Na2 ) in MSG4:\n" );
+    BIO_dump_indent_fp( log , fNa2 , NONCELEN , 4 );
+    fprintf( log , "\n" );
+
+    fprintf( log, "Basim is sending this nonce Nb in MSG4:\n" );
+    BIO_dump_indent_fp( log , Nb , NONCELEN , 4 );
+    fprintf( log , "\n" );
+
+    uint8_t *msg4;
+    size_t   LenMsg4 = MSG4_new( log , &msg4 , &Ks , &fNa2 , &Nb );
+
+    if ( write( fd_B2A, &LenMsg4, LENSIZE ) != LENSIZE  || write( fd_B2A, msg4, LenMsg4 ) != LenMsg4 )
+    {
+        fprintf( log , "Unable to send MSG4 to Amal ... EXITING\n" );
+        fclose( log ) ;   exitError( "Unable to send MSG4 to Amal" );
+    }
+    fprintf( log , "Basim Sent the above MSG4 to Amal\n\n" );
+    fflush( log );
+    free( msg4 );
 
     //*************************************
     // Receive   & Process Message 5

@@ -176,7 +176,7 @@ int main ( int argc , char * argv[] )
 
     MSG2_receive( log, fd_K2A, &Ka, &Ks, receive_IDb, receive_Na, lenTicketCipher, ticketCipher);
     fprintf( log, "Amal decrypted message 2 from the KDC into the following:\n");
-    fprintf( log, "    Ks { Key , IV } (48 Bytes ) is:\n");
+    fprintf( log, "    Ks { Key , IV } (%lu Bytes ) is:\n", KEYSIZE);
 
     BIO_dump_indent_fp(log, &Ks, KEYSIZE, 4);
     fprintf(log, "\n");
