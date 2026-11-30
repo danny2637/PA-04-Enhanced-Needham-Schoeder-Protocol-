@@ -949,29 +949,53 @@ void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char *
     if (!log || fd < 0 || !Kb || !Ks || !IDa || !Na2)
         exitError("MSG3_receive() received a NULL pointer");
 
-    size_t LenMsg3 = 0, lenTktCipher = 0, LenA;
+    size_t lenTktCipher = 0, lenTktPlain, LenA;
+    uint8_t *p;
 
+    // Read in the components of Msg3:  L(TktCipher)  ||  TktCipher  ||  Na2
+
+    // 1) Read L(TktCipher) from the pipe
     if (read(fd, &lenTktCipher, LENSIZE) != LENSIZE)
     {
-        fprintf(log, "Unable to receive all %lu bytes of Len(IDA) "
-                     "in MSG1_receive() ... EXITING\n",
+        fprintf(log, "Unable to receive all %lu bytes of L(TktCipher) "
+                     "in MSG3_receive() ... EXITING\n",
                 LENSIZE);
         fflush(log);
         fclose(log);
-        exitError("Unable to receive all bytes LenA in MSG1_receive()");
+        exitError("Unable to receive all bytes of L(TktCipher) in MSG3_receive()");
     }
-    LenMsg1 += LENSIZE;
 
-    // 2) Allocate memory for ID_A ... But on failure to allocate memory:
-    *IDa = malloc(LenA);
-    if (*IDa == NULL)
+    // Make sure the ticket fits in the global scratch buffer ciphertext[]
+    if (lenTktCipher > CIPHER_LEN_MAX)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for IDA in MSG1_receive() "
-                     "... EXITING\n",
-                LenA);
+        fprintf(log, "TktCipher ( %lu bytes ) is too large for the ciphertext buffer "
+                     "in MSG3_receive() ... EXITING\n",
+                lenTktCipher);
         fflush(log);
         fclose(log);
-        exitError("Out of Memory allocating IDA in MSG1_receive()");
+        exitError("TktCipher too large in MSG3_receive()");
+    }
+
+    // 2) Read TktCipher from the pipe
+    if (read(fd, ciphertext, lenTktCipher) != lenTktCipher)
+    {
+        fprintf(log, "Unable to receive all %lu bytes of TktCipher "
+                     "in MSG3_receive() ... EXITING\n",
+                lenTktCipher);
+        fflush(log);
+        fclose(log);
+        exitError("Unable to receive all bytes of TktCipher in MSG3_receive()");
+    }
+
+    // 3) Read Na2 from the pipe
+    if (read(fd, Na2, NONCELEN) != NONCELEN)
+    {
+        fprintf(log, "Unable to receive all %lu bytes of Na2 "
+                     "in MSG3_receive() ... EXITING\n",
+                (size_t) NONCELEN);
+        fflush(log);
+        fclose(log);
+        exitError("Unable to receive all bytes of Na2 in MSG3_receive()");
     }
 
     fprintf( log ,"The following Encrypted TktCipher ( %lu bytes ) was received by MSG3_receive()\n"
@@ -979,28 +1003,34 @@ void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char *
     BIO_dump_indent_fp( log , ciphertext , lenTktCipher , 4 ) ;   fprintf( log , "\n");
     fflush( log ) ;
 
-    p = plaintext;
-
-    memcpy( p, Ks, KEYSIZE);
-    p += KEYSIZE;
-    memcpy( p, &LenA, LENSIZE);
-    p += LENSIZE;
-    memcpy( p, IDa, LenA);
-    p += LenA;
-
-    size_t lenTicketPlaintext = p - plaintext;
-
-    fprintf( log, "Plaintext Ticket (%lu Bytes) is\n", lenTicketPlaintext );
-    BIO_dump_indent_fp( log, plaintext, lenTicketPlaintext, 4);
-    fprintf( log, "\n");
-
-
+    // Decrypt the ticket using Basim's master key Kb
+    lenTktPlain = decrypt( ciphertext, lenTktCipher, Kb->key, Kb->iv, decryptext );
 
     fprintf( log ,"Here is the Decrypted Ticket ( %lu bytes ) in MSG3_receive():\n" , lenTktPlain ) ;
-    BIO_dump_indent_fp( log , decryptext , ..... , 4 ) ;   fprintf( log , "\n");
+    BIO_dump_indent_fp( log , decryptext , lenTktPlain , 4 ) ;   fprintf( log , "\n");
     fflush( log ) ;
 
+    // Parse the decrypted ticket:  TktPlain = { Ks  || L(IDa)  || IDa }
+    p = decryptext;
 
+    memcpy( Ks, p, KEYSIZE );
+    p += KEYSIZE;
+
+    memcpy( &LenA, p, LENSIZE );
+    p += LENSIZE;
+
+    *IDa = malloc( LenA );
+    if (*IDa == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for IDA in MSG3_receive() "
+                     "... EXITING\n",
+                LenA);
+        fflush(log);
+        fclose(log);
+        exitError("Out of Memory allocating IDA in MSG3_receive()");
+    }
+
+    memcpy( *IDa, p, LenA );
 
 }
 
