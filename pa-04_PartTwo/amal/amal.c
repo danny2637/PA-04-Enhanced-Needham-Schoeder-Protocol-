@@ -168,6 +168,32 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG2 Receive\n");
     BANNER( log ) ;
 
+    myKey_t  Ks ;
+    char    *receive_IDb ;
+    Nonce_t  receive_Na ;
+    size_t   lenTicketCipher ;
+    uint8_t *ticketCipher ;
+
+    MSG2_receive( log, fd_K2A, &Ka, &Ks, receive_IDb, receive_Na, lenTicketCipher, ticketCipher);
+    fprintf( log, "Amal decrypted message 2 from the KDC into the following:\n");
+    fprintf( log, "    Ks { Key , IV } (48 Bytes ) is:\n");
+
+    BIO_dump_indent_fp(log, &Ks, KEYSIZE, 4);
+    fprintf(log, "\n");
+
+    size_t LenB = strlen(receive_IDb) + 1;
+    fprintf(log, "    IDb (%lu Bytes):   ..... %s\n", LenB, strcmp(IDb, receive_IDb) == 0 ? "MATCH" : "MISTMATCH" );
+    BIO_dump_indent_fp( log , receive_IDb , LenB , 4 ) ;
+    fprintf( log , "\n" ) ;
+
+    fprintf( log , "    Received Copy of Na (%lu bytes):    >>>> %s\n" , NONCELEN , memcmp( Na , receive_Na , NONCELEN ) == 0 ? "VALID" : "INVALID" ) ;
+    BIO_dump_indent_fp( log , receive_Na , NONCELEN , 4 ) ;   fprintf( log , "\n" ) ;
+
+    fprintf( log , "    Encrypted Ticket (%lu bytes):\n" , lenTicketCipher ) ;
+    BIO_dump_indent_fp( log , ticketCipher , lenTicketCipher , 4 ) ;   fprintf( log , "\n" ) ;
+    fflush( log ) ;
+
+
     //*************************************
     // Construct & Send    Message 3
     //*************************************
