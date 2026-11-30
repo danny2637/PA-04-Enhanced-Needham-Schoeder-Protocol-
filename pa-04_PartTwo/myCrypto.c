@@ -816,7 +816,7 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
 {
 
      //  Check against any NULL pointers in the arguments
-    if (!log || fd < 0 || !Ka || !Ks || !IDb || !Na)
+    if (!log || fd < 0 || !Ka || !Ks || !IDb || !Na || !lenTktCipher || !tktCipher)
         exitError("MSG2_receive() received a NULL pointer");
 
     size_t LenMsg2 = 0, LenB;
@@ -843,7 +843,54 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
 
 
     fprintf( log ,"MSG2_receive() got the following Encrypted MSG2 ( %lu bytes ) Successfully\n" 
-                 , .... );
+                 , LenMsg2 );
+    BIO_dump_indent_fp (log, ciphertext, LenMsg2, 4);
+    fprintf(log, "\n");
+
+    decrypt(ciphertext, LenMsg2, Ka->key, Ka->iv, decryptext);
+
+    uint8_t *p = decryptext;
+
+    memcpy(Ks, p, KEYSIZE);
+    p += KEYSIZE;
+
+    memcpy(&LenB, p, LENSIZE);
+    p += LENSIZE;
+
+    *IDb = malloc(LenB);
+    if (*IDb == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for IDB in MSG2_receive() "
+                     "... EXITING\n",
+                LenB);
+        fflush(log);
+        fclose(log);
+        exitError("Out of Memory allocating IDB in MSG2_receive()");
+    }
+
+    memcpy(*IDb, p, LenB);
+    p += LenB;
+
+    memcpy(Na, p, NONCELEN);
+    p += NONCELEN;
+
+    memcpy(lenTktCipher, p, LENSIZE);
+    p += LENSIZE;
+
+    *tktCipher = malloc(*lenTktCipher);
+    if (*tktCipher == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for tktCipher in MSG2_receive() "
+                     "... EXITING\n",
+                *lenTktCipher);
+        fflush(log);
+        fclose(log);
+        exitError("Out of Memory allocating tktCipher in MSG2_receive()");
+    }
+
+    memcpy(*tktCipher, p, *lenTktCipher);
+
+
 
 
 }
