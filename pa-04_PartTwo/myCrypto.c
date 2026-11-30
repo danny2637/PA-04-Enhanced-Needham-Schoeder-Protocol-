@@ -978,26 +978,44 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
 
     size_t LenMsg4 ;
 
+    if (!log || !msg4 || !Ks || !fNa2 || !Nb)
+        exitError("MSG4_new() received a NULL pointer");
+
     // Construct MSG4 Plaintext = { f(Na2)  ||  Nb }
     // Use the global scratch buffer plaintext[] for MSG4 plaintext and fill it in with component values
+    uint8_t *p = plaintext;
 
+    memcpy( p, fNa2, NONCELEN);
+    p += NONCELEN;
+    memcpy( p, Nb, NONCELEN);
+    p += NONCELEN;
+
+    size_t LenMsg4Plain = p - plaintext;
 
     // Now, encrypt MSG4 plaintext using the session key Ks;
     // Use the global scratch buffer ciphertext[] to collect the result. Make sure it fits.
+    LenMsg4 = encrypt( plaintext, LenMsg4Plain, Ks->key, Ks->iv, ciphertext);
 
     // Now allocate a buffer for the caller, and copy the encrypted MSG4 to it
-    *msg4 = malloc( .... ) ;
+    *msg4 = malloc( LenMsg4 );
+    if (*msg4 == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for MSG4 in MSG4_new() ... EXITING\n", LenMsg4);
+        fflush(log);
+        fclose(log);
+        exitError("Memory Allocation for msg4 failed");
+    }
 
-
+    memcpy(*msg4, ciphertext, LenMsg4);
 
 
     fprintf( log , "The following Encrypted MSG4 ( %lu bytes ) has been"
                    " created by MSG4_new ():  \n" , LenMsg4 ) ;
-    BIO_dump_indent_fp( log , *msg4 , ... ) ;
+    BIO_dump_indent_fp( log , *msg4 , LenMsg4, 4 ) ;
+    fprintf( log, "\n");
+    fflush( log );
 
     return LenMsg4 ;
-
-
 }
 
 //-----------------------------------------------------------------------------
