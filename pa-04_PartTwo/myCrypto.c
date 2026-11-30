@@ -713,7 +713,7 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
     // Construct TktPlain = { Ks  || L(IDa)  || IDa }
     // in the global scratch buffer plaintext[]
 
-    p = plaintext;
+     p = plaintext;
 
     memcpy( p, Ks, KEYSIZE);
     p += KEYSIZE;
@@ -889,6 +889,9 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
     }
 
     memcpy(*tktCipher, p, *lenTktCipher);
+
+
+
 
 }
 
@@ -1093,8 +1096,40 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
 
 void  MSG4_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *rcvd_fNa2 , Nonce_t *Nb )
 {
+    if (!log || fd < 0 || !Ks || !rcvd_fNa2 || !Nb)
+        exitError("MSG4_receive() received a NULL pointer");
 
+    size_t LenMsg4;
 
+    if (read( fd, &LenMsg4, LENSIZE) != LENSIZE )
+    {
+        fprintf( log, "Unable to receive all of the bytes for MSG4\n");
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all of the bytes for MSG4\n");
+    }
+
+    if ( LenMsg4 > CIPHER_LEN_MAX || read( fd, ciphertext, LenMsg4) != LenMsg4 )
+    {
+        fprintf( log, "Unable to receive all of the bytes for MSG4\n");
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all of the bytes for MSG4\n");
+    }
+
+    fprintf(log, "The following Encrypted MSG4 ( %lu bytes ) was received:\n", LenMsg4);
+    BIO_dump_indent_fp( log, ciphertext, LenMsg4, 4);
+    fprintf( log , "\n\n" ) ;
+
+    fflush( log );
+
+    decrypt(ciphertext, LenMsg4, Ks->key, Ks->iv, decryptext);
+
+    uint8_t *p = decryptext;
+
+    memcpy( rcvd_fNa2, p, NONCELEN);
+    p += NONCELEN;
+    memcpy( Nb, p, NONCELEN);
 }
 
 //-----------------------------------------------------------------------------
@@ -1165,6 +1200,7 @@ void  MSG5_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *fNb )
 // The value of the nonces are interpretted as BIG-Endian unsigned integers
 void     fNonce( Nonce_t r , Nonce_t n )
 {
+    r[0] = htonl( ntohl( n[0] ) + 1);
     // Note that the nonces are store in Big-Endian byte order
     // This affects how you do arithmetice on the noces, e.g. when you add 1
 }
