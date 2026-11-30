@@ -905,7 +905,31 @@ size_t MSG3_new( FILE *log , uint8_t **msg3 , const size_t lenTktCipher , const 
                    const Nonce_t *Na2 )
 {
 
-    size_t    LenMsg3 ;
+    if (!log || !msg3 || !lenTktCipher || !tktCipher || !Na2)
+        exitError("MSG3_new() received a NULL pointer");
+
+    size_t LenMsg3 = LENSIZE + lenTktCipher + NONCELEN ;
+    uint8_t *p;
+
+    *msg3 = malloc(LenMsg3);
+    if (*msg3 == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for MSG3 in MSG3_new() "
+                     "... EXITING\n",
+                LenMsg3);
+        fflush(log);
+        fclose(log);
+        exitError("Memory Allocation for msg3 failed");
+    }
+    p = *msg3;
+
+    memcpy(p, &lenTktCipher, LENSIZE);
+    p += LENSIZE;
+
+    memcpy(p, tktCipher, lenTktCipher);
+    p += lenTktCipher;
+
+    memcpy(p, Na2, NONCELEN);
 
     fprintf( log , "The following MSG3 ( %lu bytes ) has been created by "
                    "MSG3_new ():\n" , LenMsg3 ) ;
