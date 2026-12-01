@@ -178,6 +178,22 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG5 Receive\n");
     BANNER( log ) ;
 
+    // Basim computes f( Nb ) himself and compares it to what Amal sends back
+    Nonce_t  expected_fNb , rcvd_fNb;
+    fNonce( expected_fNb , Nb );
+
+    fprintf( log , "Basim is expecting back this f( Nb ) in MSG5:\n" );
+    BIO_dump_indent_fp( log , expected_fNb , NONCELEN , 4 );
+    fprintf( log , "\n" );
+
+    MSG5_receive( log , fd_A2B , &Ks , &rcvd_fNb );
+
+    fprintf( log , "Basim received Message 5 from Amal with this f( Nb ): >>>> %s\n" ,
+             memcmp( expected_fNb , rcvd_fNb , NONCELEN ) == 0 ? "VALID" : "INVALID" );
+    BIO_dump_indent_fp( log , rcvd_fNb , NONCELEN , 4 );
+    fprintf( log , "\n" );
+    fflush( log );
+
     //*************************************
     // Final Clean-Up
     //*************************************

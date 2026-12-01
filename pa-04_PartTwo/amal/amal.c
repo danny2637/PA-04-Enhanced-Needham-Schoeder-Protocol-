@@ -174,7 +174,7 @@ int main ( int argc , char * argv[] )
     size_t   lenTicketCipher ;
     uint8_t *ticketCipher ;
 
-    MSG2_receive( log, fd_K2A, &Ka, &Ks, receive_IDb, receive_Na, lenTicketCipher, ticketCipher);
+    MSG2_receive( log, fd_K2A, &Ka, &Ks, &receive_IDb, &receive_Na, &lenTicketCipher, &ticketCipher);
     fprintf( log, "Amal decrypted message 2 from the KDC into the following:\n");
     fprintf( log, "    Ks { Key , IV } (%lu Bytes ) is:\n", KEYSIZE);
 
@@ -202,6 +202,24 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG3 New\n");
     BANNER( log ) ;
 
+    fprintf( log , "Amal is sending this to Basim in Message 3:\n" );
+    fprintf( log , "    Na2 in Message 3:\n" );
+    BIO_dump_indent_fp( log , Na2 , NONCELEN , 4 );
+    fprintf( log , "\n" );
+
+    uint8_t *msg3;
+    size_t   LenMsg3 = MSG3_new( log , &msg3 , lenTicketCipher , ticketCipher , &Na2 );
+
+    // MSG3 already starts with L(TktCipher), so it is sent as is (like MSG1)
+    if ( write( fd_A2B, msg3, LenMsg3 ) != LenMsg3 )
+    {
+        fprintf( log , "Unable to send MSG3 to Basim ... EXITING\n" );
+        fclose( log ) ;   exitError( "Unable to send MSG3 to Basim" );
+    }
+    fprintf( log , "Amal Sent the Message 3 ( %lu bytes ) to Basim\n\n" , LenMsg3 );
+    fflush( log );
+    free( msg3 );
+
     //*************************************
     // Receive   & Process Message 4
     //*************************************
@@ -210,6 +228,27 @@ int main ( int argc , char * argv[] )
     fprintf( log , "         MSG4 Receive\n");
     BANNER( log ) ;
 
+    Nonce_t  rcvd_fNa2 , Nb , expected_fNa2;
+
+    MSG4_receive( log , fd_B2A , &Ks , &rcvd_fNa2 , &Nb );
+
+    // Amal computes f( Na2 ) herself and compares it to what Basim sent back
+    fNonce( expected_fNa2 , Na2 );
+
+    fprintf( log , "Amal is expecting back this f( Na2 ) in MSG4:\n" );
+    BIO_dump_indent_fp( log , expected_fNa2 , NONCELEN , 4 );
+    fprintf( log , "\n" );
+
+    fprintf( log , "Basim returned the following f( Na2 )   >>>> %s\n" ,
+             memcmp( expected_fNa2 , rcvd_fNa2 , NONCELEN ) == 0 ? "VALID" : "INVALID" );
+    BIO_dump_indent_fp( log , rcvd_fNa2 , NONCELEN , 4 );
+    fprintf( log , "\n" );
+
+    fprintf( log , "Amal also received this Nb :\n" );
+    BIO_dump_indent_fp( log , Nb , NONCELEN , 4 );
+    fprintf( log , "\n" );
+    fflush( log );
+
     //*************************************
     // Construct & Send    Message 5
     //*************************************
@@ -217,6 +256,26 @@ int main ( int argc , char * argv[] )
     BANNER( log ) ;
     fprintf( log , "         MSG5 New\n");
     BANNER( log ) ;
+
+    Nonce_t  fNb;
+    fNonce( fNb , Nb );
+
+    fprintf( log , "Amal is sending this f( Nb ) in MSG5:\n" );
+    BIO_dump_indent_fp( log , fNb , NONCELEN , 4 );
+    fprintf( log , "\n" );
+
+    uint8_t *msg5;
+    size_t   LenMsg5 = MSG5_new( log , &msg5 , &Ks , &fNb );
+
+    // MSG5 is fully encrypted, so send its length first (like MSG2 and MSG4)
+    if ( write( fd_A2B, &LenMsg5, LENSIZE ) != LENSIZE  || write( fd_A2B, msg5, LenMsg5 ) != LenMsg5 )
+    {
+        fprintf( log , "Unable to send MSG5 to Basim ... EXITING\n" );
+        fclose( log ) ;   exitError( "Unable to send MSG5 to Basim" );
+    }
+    fprintf( log , "Amal sent Message 5 ( %lu bytes ) to Basim\n" , LenMsg5 );
+    fflush( log );
+    free( msg5 );
 
 
     //*************************************

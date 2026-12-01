@@ -1143,16 +1143,34 @@ size_t  MSG5_new( FILE *log , uint8_t **msg5, const myKey_t *Ks ,  Nonce_t *fNb 
 {
     size_t  LenMSG5cipher  ;
 
+    if (!log || !msg5 || !Ks || !fNb)
+        exitError("MSG5_new() received a NULL pointer");
+
+
     // Construct MSG5 Plaintext  = {  f(Nb)  }
     // Use the global scratch buffer plaintext[] for MSG5 plaintext. Make sure it fits
+
+    uint8_t *p = plaintext;
+
+    memcpy( p, fNb, NONCELEN);
 
 
     // Now, encrypt( Ks , {plaintext} );
     // Use the global scratch buffer ciphertext[] to collect result. Make sure it fits.
 
+    LenMSG5cipher = encrypt(plaintext, NONCELEN, Ks->key, Ks->iv, ciphertext);
 
     // Now allocate a buffer for the caller, and copy the encrypted MSG5 to it
-    *msg5 = malloc( ... ) ;
+    *msg5 = malloc(LenMSG5cipher) ;
+    if (*msg5 == NULL)
+    {
+        fprintf(log, "Out of Memory allocating %lu bytes for MSG5 in MSG5_new() ... EXITING\n", LenMSG5cipher);
+        fflush(log);
+        fclose(log);
+        exitError("Memory Allocation for msg5 failed");
+    }
+
+    memcpy(*msg5, ciphertext, LenMSG5cipher);
 
 
     fprintf( log , "The following Encrypted MSG5 ( %lu bytes ) has been"
@@ -1173,24 +1191,47 @@ void  MSG5_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *fNb )
 
     size_t    LenMSG5cipher ;
 
+    if (!log || fd < 0 || !Ks || !fNb)
+        exitError("MSG5_receive() received a NULL pointer");
+
     // Read Len( Msg5 ) followed by reading Msg5 itself
     // Always make sure read() and write() succeed
     // Use the global scratch buffer ciphertext[] to receive encrypted MSG5.
     // Make sure it fits.
 
+    if (read( fd, &LenMSG5cipher, LENSIZE) != LENSIZE )
+    {
+        fprintf( log, "Unable to receive all of the bytes for MSG5\n");
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all of the bytes for MSG5\n");
+    }
+
+    if ( LenMSG5cipher > CIPHER_LEN_MAX || read( fd, ciphertext, LenMSG5cipher) != LenMSG5cipher )
+    {
+        fprintf( log, "Unable to receive all of the bytes for MSG5\n");
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all of the bytes for MSG5\n");
+    }
 
     fprintf( log ,"The following Encrypted MSG5 ( %lu bytes ) has been received:\n" , LenMSG5cipher );
+    BIO_dump_indent_fp( log, ciphertext, LenMSG5cipher, 4);
+    fprintf( log , "\n" ) ;
 
+    fflush( log );
 
     // Now, Decrypt MSG5 using Ks
     // Use the global scratch buffer decryptext[] to collect the results of decryption
     // Make sure it fits
 
+    decrypt(ciphertext, LenMSG5cipher, Ks->key, Ks->iv, decryptext);
 
     // Parse MSG5 into its components f( Nb )
 
+    uint8_t *p = decryptext;
 
-
+    memcpy( fNb, p, NONCELEN);
 }
 
 //-----------------------------------------------------------------------------
