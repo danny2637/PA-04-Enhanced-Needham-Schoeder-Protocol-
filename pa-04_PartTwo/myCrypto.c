@@ -7,7 +7,7 @@ Written By:
      1- Samuel George
 	 2- Danny Ramos
 Submitted on:
-     Insert the date of Submission here
+     December 1, 2026
 
 ----------------------------------------------------------------------------*/
 
@@ -596,12 +596,12 @@ void MSG1_receive(FILE *log, int fd, char **IDa, char **IDb, Nonce_t Na)
     // On failure to read ID_A from the pipe
     if (read(fd, *IDa, LenA) != LenA)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for IDA in MSG1_receive() "
+        fprintf(log, "Unable to receive all %lu bytes of IDA in MSG1_receive() "
                      "... EXITING\n",
                 LenA);
         fflush(log);
         fclose(log);
-        exitError("Out of Memory allocating IDA in MSG1_receive()");
+        exitError("Unable to receive all bytes of IDA in MSG1_receive()");
     }
     LenMsg1 += LenA;
 
@@ -695,14 +695,14 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
                    const myKey_t *Ks , const char *IDa , const char *IDb  , Nonce_t *Na )
 {
 
-    //  Check against any NULL pointers in the arguments
+    size_t LenMsg2  ;
 
+    //  Check against any NULL pointers in the arguments
     if (!log || !msg2 || !Ka || !Kb || !Ks || !IDa || !IDb || !Na)
         exitError("MSG2_new() received a NULL pointer");
 
-    size_t LenMsg2  ;
-    size_t LenA = strlen(IDa) + 1;  //  number of bytes in IDa
-    size_t LenB = strlen(IDb) + 1;  //  number of bytes in IDb
+    size_t LenA = strlen( IDa ) + 1;    //  number of bytes in IDa
+    size_t LenB = strlen( IDb ) + 1;    //  number of bytes in IDb
     uint8_t *p;
 
     fprintf( log, "KDC: created this session key Ks { Key , IV } (%lu Bytes ) is:\n", KEYSIZE);
@@ -713,7 +713,7 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
     // Construct TktPlain = { Ks  || L(IDa)  || IDa }
     // in the global scratch buffer plaintext[]
 
-     p = plaintext;
+    p = plaintext;
 
     memcpy( p, Ks, KEYSIZE);
     p += KEYSIZE;
@@ -724,22 +724,23 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
 
     size_t lenTicketPlaintext = p - plaintext;
 
-    fprintf( log, "Plaintext Ticket (%lu Bytes) is\n", lenTicketPlaintext );
+    fprintf( log, "Plaintext Ticket (%lu Bytes) is\n", lenTicketPlaintext);
     BIO_dump_indent_fp( log, plaintext, lenTicketPlaintext, 4);
     fprintf( log, "\n");
 
 
     // Use that global array as a scratch buffer for building the plaintext of the ticket
     // Compute its encrypted version in the global scratch buffer ciphertext[]
+
     // Now, set TktCipher = encrypt( Kb , plaintext );
     // Store the result in the global scratch buffer ciphertext[]
 
     size_t lenTicketCipher = encrypt( plaintext, lenTicketPlaintext, Kb->key, Kb->iv, ciphertext);
 
-
     //---------------------------------------------------------------------------------------
     // Construct the rest of Message 2 then encrypt it using Ka
     // MSG2 plain = {  Ks || L(IDb) || IDb  ||  Na || L(TktCipher) || TktCipher }
+
     // Fill in Msg2 Plaintext:  Ks || L(IDb) || IDb  ||  Na || lenTktCipher) || TktCipher
     // Reuse that global array plaintext[] as a scratch buffer for building the plaintext of the MSG2
 
@@ -755,7 +756,7 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
     p += NONCELEN;
     memcpy( p, &lenTicketCipher, LENSIZE);
     p += LENSIZE;
-    memcpy( p , ciphertext, lenTicketCipher);
+    memcpy( p, ciphertext, lenTicketCipher);
     p += lenTicketCipher;
 
     size_t LenMsg2Plain = p - plaintext;
@@ -767,21 +768,19 @@ size_t MSG2_new( FILE *log , uint8_t **msg2, const myKey_t *Ka , const myKey_t *
 
     // allocate memory on behalf of the caller for a copy of MSG2 ciphertext
 
-    *msg2 = malloc(LenMsg2);
+    *msg2 = malloc( LenMsg2 );
     if (*msg2 == NULL)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for MSG2 in MSG2_new() "
-                     "... EXITING\n",
-                LenMsg2);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Out of Memory allocating %lu bytes for MSG2 in MSG2_new() "
+                      "... EXITING\n", LenMsg2);
+        fflush( log );
+        fclose( log );
         exitError("Memory Allocation for msg2 failed");
     }
+
     // Copy the encrypted ciphertext to Caller's msg2 buffer.
+
     memcpy( *msg2, ciphertext2, LenMsg2);
-
-
-
 
     fprintf( log , "The following Encrypted MSG2 ( %lu bytes ) has been"
                    " created by MSG2_new():  \n" ,  LenMsg2  ) ;
@@ -815,83 +814,87 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
                        Nonce_t *Na , size_t *lenTktCipher , uint8_t **tktCipher )
 {
 
-     //  Check against any NULL pointers in the arguments
+    //  Check against any NULL pointers in the arguments
     if (!log || fd < 0 || !Ka || !Ks || !IDb || !Na || !lenTktCipher || !tktCipher)
         exitError("MSG2_receive() received a NULL pointer");
 
     size_t LenMsg2 = 0, LenB;
+    uint8_t *p;
 
-    if (read(fd, &LenMsg2, LENSIZE) != LENSIZE)
+    // 1) Read Len( MSG2 ) from the pipe ... But on failure to read Len( MSG2 ):
+    if (read( fd, &LenMsg2, LENSIZE) != LENSIZE )
     {
-        fprintf(log, "Unable to receive all %lu bytes of LenMsg2 in MSG2_receive() "
-                     "... EXITING\n",
-                LENSIZE);
-        fflush(log);
-        fclose(log);
-        exitError("Unable to receive all bytes of LenMsg2 in MSG2_receive()");
+        fprintf( log, "Unable to receive all %lu bytes of Len(MSG2) "
+                      "in MSG2_receive() ... EXITING\n", LENSIZE);
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all bytes of Len(MSG2) in MSG2_receive()");
     }
 
-    if (read(fd, ciphertext, LenMsg2) != LenMsg2)
+    // 2) Make sure the encrypted MSG2 fits in the global scratch buffer ciphertext[]
+    if (LenMsg2 > CIPHER_LEN_MAX)
     {
-        fprintf(log, "Unable to receive all %lu bytes of ciphertext in MSG2_receive() "
-                     "... EXITING\n",
-                LenMsg2);
-        fflush(log);
-        fclose(log);
-        exitError("Unable to receive all bytes of ciphertext in MSG2_receive()");
+        fprintf( log, "Encrypted MSG2 ( %lu bytes ) is too large for the ciphertext buffer "
+                      "in MSG2_receive() ... EXITING\n", LenMsg2);
+        fflush( log );
+        fclose( log );
+        exitError("Encrypted MSG2 is too large in MSG2_receive()");
     }
 
+    // 3) Read the encrypted MSG2 ... But on failure to read it from the pipe:
+    if (read( fd, ciphertext, LenMsg2) != LenMsg2 )
+    {
+        fprintf( log, "Unable to receive all %lu bytes of the encrypted MSG2 "
+                      "in MSG2_receive() ... EXITING\n", LenMsg2);
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all bytes of the encrypted MSG2 in MSG2_receive()");
+    }
 
     fprintf( log ,"MSG2_receive() got the following Encrypted MSG2 ( %lu bytes ) Successfully\n"
                  , LenMsg2 );
-    BIO_dump_indent_fp (log, ciphertext, LenMsg2, 4);
-    fprintf(log, "\n");
+    BIO_dump_indent_fp( log, ciphertext, LenMsg2, 4);
+    fprintf( log, "\n");
 
-    decrypt(ciphertext, LenMsg2, Ka->key, Ka->iv, decryptext);
+    // Decrypt MSG2 using Amal's master key Ka
+    decrypt( ciphertext, LenMsg2, Ka->key, Ka->iv, decryptext);
 
-    uint8_t *p = decryptext;
+    // Parse MSG2:  Ks || L(IDb) || IDb  ||  Na || L(TktCipher) || TktCipher
+    p = decryptext;
 
-    memcpy(Ks, p, KEYSIZE);
+    memcpy( Ks, p, KEYSIZE);
     p += KEYSIZE;
-
-    memcpy(&LenB, p, LENSIZE);
+    memcpy( &LenB, p, LENSIZE);
     p += LENSIZE;
 
-    *IDb = malloc(LenB);
+    *IDb = malloc( LenB );
     if (*IDb == NULL)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for IDB in MSG2_receive() "
-                     "... EXITING\n",
-                LenB);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Out of Memory allocating %lu bytes for IDB in MSG2_receive() "
+                      "... EXITING\n", LenB);
+        fflush( log );
+        fclose( log );
         exitError("Out of Memory allocating IDB in MSG2_receive()");
     }
 
-    memcpy(*IDb, p, LenB);
+    memcpy( *IDb, p, LenB);
     p += LenB;
-
-    memcpy(Na, p, NONCELEN);
+    memcpy( Na, p, NONCELEN);
     p += NONCELEN;
-
-    memcpy(lenTktCipher, p, LENSIZE);
+    memcpy( lenTktCipher, p, LENSIZE);
     p += LENSIZE;
 
-    *tktCipher = malloc(*lenTktCipher);
+    *tktCipher = malloc( *lenTktCipher );
     if (*tktCipher == NULL)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for tktCipher in MSG2_receive() "
-                     "... EXITING\n",
-                *lenTktCipher);
-        fflush(log);
-        fclose(log);
-        exitError("Out of Memory allocating tktCipher in MSG2_receive()");
+        fprintf( log, "Out of Memory allocating %lu bytes for TktCipher in MSG2_receive() "
+                      "... EXITING\n", *lenTktCipher);
+        fflush( log );
+        fclose( log );
+        exitError("Out of Memory allocating TktCipher in MSG2_receive()");
     }
 
-    memcpy(*tktCipher, p, *lenTktCipher);
-
-
-
+    memcpy( *tktCipher, p, *lenTktCipher);
 
 }
 
@@ -904,34 +907,39 @@ void MSG2_receive( FILE *log , int fd , const myKey_t *Ka , myKey_t *Ks, char **
 size_t MSG3_new( FILE *log , uint8_t **msg3 , const size_t lenTktCipher , const uint8_t *tktCipher,
                    const Nonce_t *Na2 )
 {
+
+    size_t    LenMsg3 ;
+
+    //  Check against any NULL pointers in the arguments
     if (!log || !msg3 || !lenTktCipher || !tktCipher || !Na2)
         exitError("MSG3_new() received a NULL pointer");
 
-    size_t LenMsg3 = LENSIZE + lenTktCipher + NONCELEN ;
+    LenMsg3 = LENSIZE + lenTktCipher + NONCELEN;
     uint8_t *p;
 
-    *msg3 = malloc(LenMsg3);
+    // Allocate memory for msg3. MUST always check malloc() did not fail
+    *msg3 = malloc( LenMsg3 );
     if (*msg3 == NULL)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for MSG3 in MSG3_new() ... EXITING\n", LenMsg3);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Out of Memory allocating %lu bytes for MSG3 in MSG3_new() "
+                      "... EXITING\n", LenMsg3);
+        fflush( log );
+        fclose( log );
         exitError("Memory Allocation for msg3 failed");
     }
+
+    // Fill in Msg3:  L(TktCipher)  ||  TktCipher  ||  Na2
     p = *msg3;
 
-    memcpy(p, &lenTktCipher, LENSIZE);
+    memcpy( p, &lenTktCipher, LENSIZE);
     p += LENSIZE;
-
-    memcpy(p, tktCipher, lenTktCipher);
+    memcpy( p, tktCipher, lenTktCipher);
     p += lenTktCipher;
-
-    memcpy(p, Na2, NONCELEN);
+    memcpy( p, Na2, NONCELEN);
 
     fprintf( log , "The following MSG3 ( %lu bytes ) has been created by "
                    "MSG3_new ():\n" , LenMsg3 ) ;
-    BIO_dump_indent_fp( log , *msg3 , LenMsg3 , 4 ) ;
-    fprintf( log , "\n" ) ;
+    BIO_dump_indent_fp( log , *msg3 , LenMsg3 , 4 ) ;    fprintf( log , "\n" ) ;
     fflush( log ) ;
 
     return( LenMsg3 ) ;
@@ -957,47 +965,43 @@ void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char *
 
     // Read in the components of Msg3:  L(TktCipher)  ||  TktCipher  ||  Na2
 
-    // 1) Read L(TktCipher) from the pipe
-    if (read(fd, &lenTktCipher, LENSIZE) != LENSIZE)
+    // 1) Read L(TktCipher) from the pipe ... But on failure to read L(TktCipher):
+    if (read( fd, &lenTktCipher, LENSIZE) != LENSIZE )
     {
-        fprintf(log, "Unable to receive all %lu bytes of L(TktCipher) "
-                     "in MSG3_receive() ... EXITING\n",
-                LENSIZE);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Unable to receive all %lu bytes of L(TktCipher) "
+                      "in MSG3_receive() ... EXITING\n", LENSIZE);
+        fflush( log );
+        fclose( log );
         exitError("Unable to receive all bytes of L(TktCipher) in MSG3_receive()");
     }
 
-    // Make sure the ticket fits in the global scratch buffer ciphertext[]
+    // 2) Make sure the ticket fits in the global scratch buffer ciphertext[]
     if (lenTktCipher > CIPHER_LEN_MAX)
     {
-        fprintf(log, "TktCipher ( %lu bytes ) is too large for the ciphertext buffer "
-                     "in MSG3_receive() ... EXITING\n",
-                lenTktCipher);
-        fflush(log);
-        fclose(log);
-        exitError("TktCipher too large in MSG3_receive()");
+        fprintf( log, "TktCipher ( %lu bytes ) is too large for the ciphertext buffer "
+                      "in MSG3_receive() ... EXITING\n", lenTktCipher);
+        fflush( log );
+        fclose( log );
+        exitError("TktCipher is too large in MSG3_receive()");
     }
 
-    // 2) Read TktCipher from the pipe
-    if (read(fd, ciphertext, lenTktCipher) != lenTktCipher)
+    // 3) Read TktCipher ... But on failure to read TktCipher from the pipe:
+    if (read( fd, ciphertext, lenTktCipher) != lenTktCipher )
     {
-        fprintf(log, "Unable to receive all %lu bytes of TktCipher "
-                     "in MSG3_receive() ... EXITING\n",
-                lenTktCipher);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Unable to receive all %lu bytes of TktCipher "
+                      "in MSG3_receive() ... EXITING\n", lenTktCipher);
+        fflush( log );
+        fclose( log );
         exitError("Unable to receive all bytes of TktCipher in MSG3_receive()");
     }
 
-    // 3) Read Na2 from the pipe
-    if (read(fd, Na2, NONCELEN) != NONCELEN)
+    // 4) Read Na2 ... But on failure to read Na2 from the pipe:
+    if (read( fd, Na2, NONCELEN) != NONCELEN )
     {
-        fprintf(log, "Unable to receive all %lu bytes of Na2 "
-                     "in MSG3_receive() ... EXITING\n",
-                (size_t) NONCELEN);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Unable to receive all %lu bytes of Na2 "
+                      "in MSG3_receive() ... EXITING\n", NONCELEN);
+        fflush( log );
+        fclose( log );
         exitError("Unable to receive all bytes of Na2 in MSG3_receive()");
     }
 
@@ -1007,7 +1011,7 @@ void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char *
     fflush( log ) ;
 
     // Decrypt the ticket using Basim's master key Kb
-    lenTktPlain = decrypt( ciphertext, lenTktCipher, Kb->key, Kb->iv, decryptext );
+    lenTktPlain = decrypt( ciphertext, lenTktCipher, Kb->key, Kb->iv, decryptext);
 
     fprintf( log ,"Here is the Decrypted Ticket ( %lu bytes ) in MSG3_receive():\n" , lenTktPlain ) ;
     BIO_dump_indent_fp( log , decryptext , lenTktPlain , 4 ) ;   fprintf( log , "\n");
@@ -1016,24 +1020,22 @@ void MSG3_receive( FILE *log , int fd , const myKey_t *Kb , myKey_t *Ks , char *
     // Parse the decrypted ticket:  TktPlain = { Ks  || L(IDa)  || IDa }
     p = decryptext;
 
-    memcpy( Ks, p, KEYSIZE );
+    memcpy( Ks, p, KEYSIZE);
     p += KEYSIZE;
-
-    memcpy( &LenA, p, LENSIZE );
+    memcpy( &LenA, p, LENSIZE);
     p += LENSIZE;
 
     *IDa = malloc( LenA );
     if (*IDa == NULL)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for IDA in MSG3_receive() "
-                     "... EXITING\n",
-                LenA);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Out of Memory allocating %lu bytes for IDA in MSG3_receive() "
+                      "... EXITING\n", LenA);
+        fflush( log );
+        fclose( log );
         exitError("Out of Memory allocating IDA in MSG3_receive()");
     }
 
-    memcpy( *IDa, p, LenA );
+    memcpy( *IDa, p, LenA);
 
 }
 
@@ -1050,6 +1052,7 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
 
     size_t LenMsg4 ;
 
+    //  Check against any NULL pointers in the arguments
     if (!log || !msg4 || !Ks || !fNa2 || !Nb)
         exitError("MSG4_new() received a NULL pointer");
 
@@ -1069,25 +1072,26 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
     LenMsg4 = encrypt( plaintext, LenMsg4Plain, Ks->key, Ks->iv, ciphertext);
 
     // Now allocate a buffer for the caller, and copy the encrypted MSG4 to it
-    *msg4 = malloc( LenMsg4 );
+    *msg4 = malloc( LenMsg4 ) ;
     if (*msg4 == NULL)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for MSG4 in MSG4_new() ... EXITING\n", LenMsg4);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Out of Memory allocating %lu bytes for MSG4 in MSG4_new() "
+                      "... EXITING\n", LenMsg4);
+        fflush( log );
+        fclose( log );
         exitError("Memory Allocation for msg4 failed");
     }
 
-    memcpy(*msg4, ciphertext, LenMsg4);
-
+    memcpy( *msg4, ciphertext, LenMsg4);
 
     fprintf( log , "The following Encrypted MSG4 ( %lu bytes ) has been"
                    " created by MSG4_new ():  \n" , LenMsg4 ) ;
-    BIO_dump_indent_fp( log , *msg4 , LenMsg4, 4 ) ;
+    BIO_dump_indent_fp( log , *msg4 , LenMsg4 , 4 ) ;
     fprintf( log, "\n");
     fflush( log );
 
     return LenMsg4 ;
+
 }
 
 //-----------------------------------------------------------------------------
@@ -1096,40 +1100,59 @@ size_t  MSG4_new( FILE *log , uint8_t **msg4, const myKey_t *Ks , Nonce_t *fNa2 
 
 void  MSG4_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *rcvd_fNa2 , Nonce_t *Nb )
 {
+
+    //  Check against any NULL pointers in the arguments
     if (!log || fd < 0 || !Ks || !rcvd_fNa2 || !Nb)
         exitError("MSG4_receive() received a NULL pointer");
 
     size_t LenMsg4;
+    uint8_t *p;
 
+    // 1) Read Len( MSG4 ) from the pipe ... But on failure to read Len( MSG4 ):
     if (read( fd, &LenMsg4, LENSIZE) != LENSIZE )
     {
-        fprintf( log, "Unable to receive all of the bytes for MSG4\n");
+        fprintf( log, "Unable to receive all %lu bytes of Len(MSG4) "
+                      "in MSG4_receive() ... EXITING\n", LENSIZE);
         fflush( log );
         fclose( log );
-        exitError("Unable to receive all of the bytes for MSG4\n");
+        exitError("Unable to receive all bytes of Len(MSG4) in MSG4_receive()");
     }
 
-    if ( LenMsg4 > CIPHER_LEN_MAX || read( fd, ciphertext, LenMsg4) != LenMsg4 )
+    // 2) Make sure the encrypted MSG4 fits in the global scratch buffer ciphertext[]
+    if (LenMsg4 > CIPHER_LEN_MAX)
     {
-        fprintf( log, "Unable to receive all of the bytes for MSG4\n");
+        fprintf( log, "Encrypted MSG4 ( %lu bytes ) is too large for the ciphertext buffer "
+                      "in MSG4_receive() ... EXITING\n", LenMsg4);
         fflush( log );
         fclose( log );
-        exitError("Unable to receive all of the bytes for MSG4\n");
+        exitError("Encrypted MSG4 is too large in MSG4_receive()");
     }
 
-    fprintf(log, "The following Encrypted MSG4 ( %lu bytes ) was received:\n", LenMsg4);
-    BIO_dump_indent_fp( log, ciphertext, LenMsg4, 4);
-    fprintf( log , "\n\n" ) ;
+    // 3) Read the encrypted MSG4 ... But on failure to read it from the pipe:
+    if (read( fd, ciphertext, LenMsg4) != LenMsg4 )
+    {
+        fprintf( log, "Unable to receive all %lu bytes of the encrypted MSG4 "
+                      "in MSG4_receive() ... EXITING\n", LenMsg4);
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all bytes of the encrypted MSG4 in MSG4_receive()");
+    }
 
+    fprintf( log, "The following Encrypted MSG4 ( %lu bytes ) was received:\n", LenMsg4);
+    BIO_dump_indent_fp( log, ciphertext, LenMsg4, 4);
+    fprintf( log, "\n\n");
     fflush( log );
 
-    decrypt(ciphertext, LenMsg4, Ks->key, Ks->iv, decryptext);
+    // Decrypt MSG4 using the session key Ks
+    decrypt( ciphertext, LenMsg4, Ks->key, Ks->iv, decryptext);
 
-    uint8_t *p = decryptext;
+    // Parse MSG4:  f(Na2)  ||  Nb
+    p = decryptext;
 
     memcpy( rcvd_fNa2, p, NONCELEN);
     p += NONCELEN;
     memcpy( Nb, p, NONCELEN);
+
 }
 
 //-----------------------------------------------------------------------------
@@ -1143,9 +1166,9 @@ size_t  MSG5_new( FILE *log , uint8_t **msg5, const myKey_t *Ks ,  Nonce_t *fNb 
 {
     size_t  LenMSG5cipher  ;
 
+    //  Check against any NULL pointers in the arguments
     if (!log || !msg5 || !Ks || !fNb)
         exitError("MSG5_new() received a NULL pointer");
-
 
     // Construct MSG5 Plaintext  = {  f(Nb)  }
     // Use the global scratch buffer plaintext[] for MSG5 plaintext. Make sure it fits
@@ -1154,24 +1177,23 @@ size_t  MSG5_new( FILE *log , uint8_t **msg5, const myKey_t *Ks ,  Nonce_t *fNb 
 
     memcpy( p, fNb, NONCELEN);
 
-
     // Now, encrypt( Ks , {plaintext} );
     // Use the global scratch buffer ciphertext[] to collect result. Make sure it fits.
 
-    LenMSG5cipher = encrypt(plaintext, NONCELEN, Ks->key, Ks->iv, ciphertext);
+    LenMSG5cipher = encrypt( plaintext, NONCELEN, Ks->key, Ks->iv, ciphertext);
 
     // Now allocate a buffer for the caller, and copy the encrypted MSG5 to it
-    *msg5 = malloc(LenMSG5cipher) ;
+    *msg5 = malloc( LenMSG5cipher ) ;
     if (*msg5 == NULL)
     {
-        fprintf(log, "Out of Memory allocating %lu bytes for MSG5 in MSG5_new() ... EXITING\n", LenMSG5cipher);
-        fflush(log);
-        fclose(log);
+        fprintf( log, "Out of Memory allocating %lu bytes for MSG5 in MSG5_new() "
+                      "... EXITING\n", LenMSG5cipher);
+        fflush( log );
+        fclose( log );
         exitError("Memory Allocation for msg5 failed");
     }
 
-    memcpy(*msg5, ciphertext, LenMSG5cipher);
-
+    memcpy( *msg5, ciphertext, LenMSG5cipher);
 
     fprintf( log , "The following Encrypted MSG5 ( %lu bytes ) has been"
                    " created by MSG5_new ():  \n" , LenMSG5cipher ) ;
@@ -1191,6 +1213,7 @@ void  MSG5_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *fNb )
 
     size_t    LenMSG5cipher ;
 
+    //  Check against any NULL pointers in the arguments
     if (!log || fd < 0 || !Ks || !fNb)
         exitError("MSG5_receive() received a NULL pointer");
 
@@ -1199,39 +1222,53 @@ void  MSG5_receive( FILE *log , int fd , const myKey_t *Ks , Nonce_t *fNb )
     // Use the global scratch buffer ciphertext[] to receive encrypted MSG5.
     // Make sure it fits.
 
+    // 1) Read Len( MSG5 ) from the pipe ... But on failure to read Len( MSG5 ):
     if (read( fd, &LenMSG5cipher, LENSIZE) != LENSIZE )
     {
-        fprintf( log, "Unable to receive all of the bytes for MSG5\n");
+        fprintf( log, "Unable to receive all %lu bytes of Len(MSG5) "
+                      "in MSG5_receive() ... EXITING\n", LENSIZE);
         fflush( log );
         fclose( log );
-        exitError("Unable to receive all of the bytes for MSG5\n");
+        exitError("Unable to receive all bytes of Len(MSG5) in MSG5_receive()");
     }
 
-    if ( LenMSG5cipher > CIPHER_LEN_MAX || read( fd, ciphertext, LenMSG5cipher) != LenMSG5cipher )
+    // 2) Make sure the encrypted MSG5 fits in the global scratch buffer ciphertext[]
+    if (LenMSG5cipher > CIPHER_LEN_MAX)
     {
-        fprintf( log, "Unable to receive all of the bytes for MSG5\n");
+        fprintf( log, "Encrypted MSG5 ( %lu bytes ) is too large for the ciphertext buffer "
+                      "in MSG5_receive() ... EXITING\n", LenMSG5cipher);
         fflush( log );
         fclose( log );
-        exitError("Unable to receive all of the bytes for MSG5\n");
+        exitError("Encrypted MSG5 is too large in MSG5_receive()");
+    }
+
+    // 3) Read the encrypted MSG5 ... But on failure to read it from the pipe:
+    if (read( fd, ciphertext, LenMSG5cipher) != LenMSG5cipher )
+    {
+        fprintf( log, "Unable to receive all %lu bytes of the encrypted MSG5 "
+                      "in MSG5_receive() ... EXITING\n", LenMSG5cipher);
+        fflush( log );
+        fclose( log );
+        exitError("Unable to receive all bytes of the encrypted MSG5 in MSG5_receive()");
     }
 
     fprintf( log ,"The following Encrypted MSG5 ( %lu bytes ) has been received:\n" , LenMSG5cipher );
     BIO_dump_indent_fp( log, ciphertext, LenMSG5cipher, 4);
-    fprintf( log , "\n" ) ;
-
+    fprintf( log, "\n");
     fflush( log );
 
     // Now, Decrypt MSG5 using Ks
     // Use the global scratch buffer decryptext[] to collect the results of decryption
     // Make sure it fits
 
-    decrypt(ciphertext, LenMSG5cipher, Ks->key, Ks->iv, decryptext);
+    decrypt( ciphertext, LenMSG5cipher, Ks->key, Ks->iv, decryptext);
 
     // Parse MSG5 into its components f( Nb )
 
     uint8_t *p = decryptext;
 
     memcpy( fNb, p, NONCELEN);
+
 }
 
 //-----------------------------------------------------------------------------

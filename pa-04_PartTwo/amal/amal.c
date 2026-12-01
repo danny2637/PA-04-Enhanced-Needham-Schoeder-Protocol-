@@ -7,7 +7,7 @@ Written By:
      1- Samuel George
 	 2- Danny Ramos
 Submitted on:
-     Insert the date of Submission here
+     December 1, 2026
 ----------------------------------------------------------------------------*/
 
 #include <linux/random.h>
@@ -174,19 +174,23 @@ int main ( int argc , char * argv[] )
     size_t   lenTicketCipher ;
     uint8_t *ticketCipher ;
 
-    MSG2_receive( log, fd_K2A, &Ka, &Ks, &receive_IDb, &receive_Na, &lenTicketCipher, &ticketCipher);
-    fprintf( log, "Amal decrypted message 2 from the KDC into the following:\n");
-    fprintf( log, "    Ks { Key , IV } (%lu Bytes ) is:\n", KEYSIZE);
+    MSG2_receive( log , fd_K2A , &Ka , &Ks , &receive_IDb , &receive_Na , &lenTicketCipher , &ticketCipher );
 
-    BIO_dump_indent_fp(log, &Ks, KEYSIZE, 4);
-    fprintf(log, "\n");
+    fprintf( log , "Amal decrypted message 2 from the KDC into the following:\n" );
+    fprintf( log , "    Ks { Key , IV } (%lu Bytes ) is:\n" , KEYSIZE );
+    BIO_dump_indent_fp( log , &Ks , KEYSIZE , 4 );
+    fprintf( log , "\n" );
 
-    size_t LenB = strlen(receive_IDb) + 1;
-    fprintf(log, "    IDb (%lu Bytes):   ..... %s\n", LenB, strcmp(IDb, receive_IDb) == 0 ? "MATCH" : "MISTMATCH" );
-    BIO_dump_indent_fp( log , receive_IDb , LenB , 4 ) ;
-    fprintf( log , "\n" ) ;
+    // Amal checks that the KDC's copy of IDb matches the one she asked for
+    size_t LenB = strlen( receive_IDb ) + 1;
+    fprintf( log , "    IDb (%lu Bytes):   ..... %s\n" , LenB ,
+             strcmp( IDb , receive_IDb ) == 0 ? "MATCH" : "MISMATCH" );
+    BIO_dump_indent_fp( log , receive_IDb , LenB , 4 );
+    fprintf( log , "\n" );
 
-    fprintf( log , "    Received Copy of Na (%lu bytes):    >>>> %s\n" , NONCELEN , memcmp( Na , receive_Na , NONCELEN ) == 0 ? "VALID" : "INVALID" ) ;
+    // Amal checks that the KDC returned her own nonce Na
+    fprintf( log , "    Received Copy of Na (%lu bytes):    >>>> %s\n" , NONCELEN ,
+             memcmp( Na , receive_Na , NONCELEN ) == 0 ? "VALID" : "INVALID" );
     BIO_dump_indent_fp( log , receive_Na , NONCELEN , 4 ) ;   fprintf( log , "\n" ) ;
 
     fprintf( log , "    Encrypted Ticket (%lu bytes):\n" , lenTicketCipher ) ;
